@@ -120,7 +120,7 @@
 </main>
 
 <script>
-const API = "https://supportxmr.com/api";
+const API = "https://www.supportxmr.com/api";
 const ATOMIC = 1e12;            // 1 XMR = 10^12 piconero
 const OFFLINE_AFTER = 10 * 60;  // seconds without a share before we call it offline
 const $ = (id) => document.getElementById(id);
@@ -185,7 +185,7 @@ async function fetchAll(addr) {
     stats: stats.value,
     chart: chart.status === "fulfilled" && Array.isArray(chart.value) ? chart.value : [],
     payments: payments.status === "fulfilled" && Array.isArray(payments.value) ? payments.value : [],
-    threshold: user.status === "fulfilled" && user.value && user.value.payout_threshold ? user.value.payout_threshold : null,
+    threshold: user.status === "fulfilled" && Number(user.value?.msg?.payout_threshold) > 0 ? Number(user.value.msg.payout_threshold) : null,
     usd: price.status === "fulfilled" ? price.value?.monero?.usd : null,
   };
 }

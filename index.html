@@ -122,8 +122,9 @@
 
     <div class="card">
       <h2>Tari (XTM) merge-mining</h2>
-      <p class="muted" id="tari">SupportXMR merge-mines Tari on the same RandomX work. XTM rewards go to the Tari
-        address linked on supportxmr.com. Check the balance in Tari Universe.</p>
+      <div class="tiles" id="tari-tiles" style="margin-bottom:8px"></div>
+      <p class="muted" id="tari">SupportXMR merge-mines Tari on the same RandomX work, so XTM comes in with no extra CPU.
+        "Pending" is held by the pool; "Paid" has been sent to your Tari address, so it shows up in Tari Universe.</p>
     </div>
 
     <p class="muted">Data: <a href="https://supportxmr.com" target="_blank" rel="noopener">SupportXMR</a> API,
@@ -187,13 +188,14 @@ async function getJSON(url) {
 async function fetchAll(addr) {
   if (DEMO) return demoData();
   const a = encodeURIComponent(addr);
-  const [stats, chart, payments, user, price, mac] = await Promise.allSettled([
+  const [stats, chart, payments, user, price, mac, tari] = await Promise.allSettled([
     getJSON(`${API}/miner/${a}/stats`),
     getJSON(`${API}/miner/${a}/chart/hashrate`),
     getJSON(`${API}/miner/${a}/payments`),
     getJSON(`${API}/user/${a}`),
-    getJSON("https://api.coingecko.com/api/v3/simple/price?ids=monero&vs_currencies=usd"),
+    getJSON("https://api.coingecko.com/api/v3/simple/price?ids=monero,minotari&vs_currencies=usd"),
     getJSON(MAC_STATS + "?t=" + Math.floor(Date.now() / 60e3)),
+    fetch(`${API}/tari/balance/${a}`, { cache: "no-store" }).then(r => r.json()),
   ]);
   if (stats.status !== "fulfilled") throw stats.reason;
   return {
@@ -203,6 +205,8 @@ async function fetchAll(addr) {
     threshold: user.status === "fulfilled" && Number(user.value?.msg?.payout_threshold) > 0 ? Number(user.value.msg.payout_threshold) : null,
     usd: price.status === "fulfilled" ? price.value?.monero?.usd : null,
     mac: mac.status === "fulfilled" ? mac.value : null,
+    tari: tari.status === "fulfilled" ? tari.value : { error: "Couldn't reach the pool's Tari endpoint" },
+    xtmUsd: price.status === "fulfilled" ? price.value?.minotari?.usd : null,
   };
 }
 
@@ -238,6 +242,7 @@ function render(d) {
 
   renderChart(d.chart, "chart", "chart-table");
   renderMac(d.mac);
+  renderTari(d.tari, d.xtmUsd);
   renderPayments(d.payments, d.usd);
   $("updated").textContent = (DEMO ? "DEMO DATA · " : "") + "updated " + new Date().toLocaleTimeString();
 }
@@ -258,6 +263,24 @@ function renderPayments(list, usd) {
       `<td class="num">${usd ? fmtUsd(Number(p.amount || 0) / ATOMIC * usd) : ""}</td><td>${link}</td></tr>`;
   }).join("");
   $("payments").innerHTML = `<table><thead><tr><th>Date</th><th class="num">XMR</th><th class="num">USD now</th><th>Transaction</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+const XTM_ATOMIC = 1e6; // 1 XTM = 10^6 microTari
+function renderTari(t, usd) {
+  const el = $("tari-tiles");
+  if (!t || t.error || t.pending == null) {
+    const msg = t && /no address/i.test(t.error || "") ? "No Tari address is linked to this Monero address on supportxmr.com." : (t && t.error) || "No Tari data.";
+    el.innerHTML = `<div class="tile" style="background:var(--bg)"><div class="label">Tari</div><div class="sub" style="font-size:14px">${msg}</div></div>`;
+    return;
+  }
+  const fmt = (v) => (Number(v || 0) / XTM_ATOMIC).toLocaleString(undefined, { maximumFractionDigits: 2 });
+  const usdOf = (v) => usd ? "≈ " + fmtUsd(Number(v || 0) / XTM_ATOMIC * usd) : "";
+  const pend = Number(t.pending || 0), paid = Number(t.paid || 0);
+  el.innerHTML = [
+    ["Pending XTM", fmt(pend), usdOf(pend)],
+    ["Paid XTM", fmt(paid), usdOf(paid)],
+    ["Total mined", fmt(pend + paid) + " XTM", usd ? usdOf(pend + paid) + " at " + fmtUsd(usd) + "/XTM" : ""],
+  ].map(([l, v, sub]) => `<div class="tile" style="background:var(--bg)"><div class="label">${l}</div><div class="value">${v}</div><div class="sub">${sub}</div></div>`).join("");
 }
 
 function fmtDuration(sec) {
@@ -362,7 +385,7 @@ function demoData() {
   return {
     stats: { hash: 7612, lastHash: Math.floor(now / 1000) - 42, totalHashes: 1.23e9, validShares: 4470, invalidShares: 0,
              amtDue: 0.00061 * ATOMIC, amtPaid: 0, txnCount: 0 },
-    chart, payments: [], threshold: 0.01 * ATOMIC, usd: 162.4,
+    chart, payments: [], threshold: 0.01 * ATOMIC, usd: 162.4, tari: { pending: 412.5 * XTM_ATOMIC, paid: 0 }, xtmUsd: 0.006,
     mac: { ts: Math.floor(now / 1000) - 120, power: "AC", running: true, paused: false, version: "6.27.0", algo: "rx/0", uptime: 38000,
            hashrate: { "10s": 7253, "60s": 7303, "15m": 7549, highest: 7715 }, shares: { good: 428, total: 428, avg_time: 9 },
            pool: { ping: 101, diff: 75000, failures: 1 }, cpu: { brand: "Apple M5 Pro", cores: 18, threads_used: 14 }, load: [15.3, 14.9, 15.0],
